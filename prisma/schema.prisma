@@ -1,0 +1,95 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model WebhookSubscription {
+  id          String   @id @default(uuid())
+  userId      String
+  url         String
+  events      String[]
+  secret      String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  deliveries  WebhookDelivery[]
+  
+  @@index([userId])
+  @@index([isActive])
+  @@map("webhook_subscriptions")
+}
+
+model WebhookDelivery {
+  id              String             @id @default(uuid())
+  subscriptionId  String
+  eventType       String
+  payload         Json
+  status          DeliveryStatus     @default(PENDING)
+  attempts        Int                @default(0)
+  maxAttempts     Int                @default(5)
+  nextRetryAt     DateTime?
+  lastAttemptAt   DateTime?
+  responseStatus  Int?
+  responseBody    String?
+  errorMessage    String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  completedAt     DateTime?
+  
+  subscription    WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  attempts_log    DeliveryAttempt[]
+  
+  @@index([subscriptionId])
+  @@index([status])
+  @@index([nextRetryAt])
+  @@index([createdAt])
+  @@map("webhook_deliveries")
+}
+
+model DeliveryAttempt {
+  id              String          @id @default(uuid())
+  deliveryId      String
+  attemptNumber   Int
+  requestHeaders  Json
+  requestBody     Json
+  responseStatus  Int?
+  responseBody    String?
+  responseTime    Int?
+  errorMessage    String?
+  createdAt       DateTime        @default(now())
+  
+  delivery        WebhookDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  
+  @@index([deliveryId])
+  @@map("delivery_attempts")
+}
+
+model DeadLetterQueue {
+  id              String   @id @default(uuid())
+  deliveryId      String   @unique
+  subscriptionId  String
+  eventType       String
+  payload         Json
+  failureReason   String
+  attempts        Int
+  lastError       String?
+  createdAt       DateTime @default(now())
+  processedAt     DateTime?
+  
+  @@index([subscriptionId])
+  @@index([createdAt])
+  @@map("dead_letter_queue")
+}
+
+enum DeliveryStatus {
+  PENDING
+  IN_PROGRESS
+  SUCCESS
+  FAILED
+  DEAD_LETTER
+}
